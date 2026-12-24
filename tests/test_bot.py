@@ -43,7 +43,7 @@ RSS = """<?xml version="1.0" encoding="UTF-8"?>
 
 
 def estado_novo():
-    return {"vistos": {}, "conteudo": {}, "historico": {}, "iniciado": True}
+    return {"vistos": {}, "conteudo": {}, "iniciado": True}
 
 
 class TestRobo(unittest.TestCase):
@@ -58,40 +58,6 @@ class TestRobo(unittest.TestCase):
         self.assertEqual(self.tg[0]["link"], "https://www.kabum.com.br/produto/123")
         self.assertIsNotNone(self.tg[0]["data"])
 
-    def test_extrai_precos_ignorando_cupom_e_parcela(self):
-        t = bot.normalizar(self.tg[0]["texto"])
-        self.assertEqual(bot.extrair_precos(t), (299.90, 599.90))
-        t = bot.normalizar(self.tg[3]["texto"])
-        self.assertEqual(bot.extrair_precos(t)[0], 2199.00)
-
-    def test_ssd_de_marca_abaixo_do_alvo_alerta(self):
-        av = bot.avaliar_hardware(self.tg[0], {})
-        self.assertEqual(av["categoria"], "SSD")
-        self.assertGreaterEqual(av["pontos"], 3)
-
-    def test_marca_generica_descartada(self):
-        self.assertIsNone(bot.avaliar_hardware(self.tg[1], {}))
-
-    def test_pc_montado_descartado(self):
-        self.assertIsNone(bot.avaliar_hardware(self.tg[4], {}))
-
-    def test_preco_normal_nao_alerta(self):
-        av = bot.avaliar_hardware(self.tg[2], {})
-        self.assertIsNotNone(av)
-        self.assertLess(av["pontos"], 3)
-
-    def test_gpu_abaixo_do_alvo(self):
-        av = bot.avaliar_hardware(self.tg[3], {})
-        self.assertEqual(av["categoria"], "Placa de vídeo")
-        self.assertGreaterEqual(av["pontos"], 3)
-
-    def test_historico_detecta_queda(self):
-        item = dict(self.tg[2])
-        av = bot.avaliar_hardware(item, {})
-        hist = {av["chave"]: [[400.0, 0], [420.0, 0], [410.0, 0]]}
-        av2 = bot.avaliar_hardware(item, hist)
-        self.assertGreaterEqual(av2["pontos"], 2)
-
     def test_milhas(self):
         res = [bot.avaliar_milhas(i) for i in self.rss]
         self.assertIsNotNone(res[0])           # 100% bônus
@@ -99,11 +65,21 @@ class TestRobo(unittest.TestCase):
         self.assertIsNotNone(res[2])           # milheiro barato
         self.assertIsNone(res[3])              # review, sem promoção
 
+    def test_hardware_nao_alerta_mais(self):
+        self.assertEqual([bot.avaliar_milhas(i) for i in self.tg], [None] * 5)
+
+    def test_erro_de_preco_em_canal_so_vale_para_viagem(self):
+        def item(texto):
+            return {"id": "x", "fonte": "@canal", "titulo": texto, "texto": texto, "link": "", "data": None}
+        self.assertIsNone(bot.avaliar_milhas(item("Mouse trackball com esfera, erro de preço! R$ 50 e ganhe pontos")))
+        self.assertIsNotNone(bot.avaliar_milhas(item("Passagem para Lisboa com erro de preço")))
+
     def test_processar_sem_duplicar(self):
         est = estado_novo()
         alertas = bot.processar(self.tg + self.rss, est, enviar=False, log=lambda *_: None)
-        titulos = [i["titulo"] for i, _ in alertas]
-        self.assertEqual(len(alertas), 4, titulos)
+        self.assertEqual(len(alertas), 2, [i["titulo"] for i, _ in alertas])
+        for item, av in alertas:
+            self.assertIn("Milhas", bot.montar_mensagem(item, av))
         # rodar de novo não repete
         self.assertEqual(bot.processar(self.tg + self.rss, est, enviar=False, log=lambda *_: None), [])
 

@@ -1,0 +1,9 @@
+{
+  "avisar_abaixo_de": 4000,
+  "oferta_muito_boa_abaixo_de": 3500,
+  "desconfiar_abaixo_de": 2500,
+  "armazenamento_minimo_gb": 256,
+  "repetir_aviso_apos_dias": 3,
+  "canais": ["achadosdotb", "pelandobr", "ofertasdecomputador"],
+  "idade_maxima_post_horas": 24
+}

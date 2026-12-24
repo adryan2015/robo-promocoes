@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Robô de promoções ABSURDAS (hardware de PC e milhas) -> alerta no Telegram.
+Robô de promoções ABSURDAS de milhas -> alerta no Telegram.
+O alerta de preço do Galaxy S25/S24 Ultra é outro programa, na pasta galaxy/.
 
 Uso:
   python bot.py                  roda uma vez (é o que o GitHub Actions faz)
@@ -17,7 +18,6 @@ import html
 import json
 import os
 import re
-import statistics
 import sys
 import time
 import unicodedata
@@ -146,9 +146,9 @@ def _item(fonte, guid, titulo, texto, link, data, link_post=None):
 
 def todas_as_fontes():
     fontes = []
-    for c in config.CANAIS_TELEGRAM_HARDWARE + config.CANAIS_TELEGRAM_MILHAS:
+    for c in config.CANAIS_TELEGRAM:
         fontes.append(("telegram", c, f"https://t.me/s/{c}"))
-    for u in config.FEEDS_RSS_HARDWARE + config.FEEDS_RSS_MILHAS:
+    for u in config.FEEDS_RSS:
         fontes.append(("rss", urllib.parse.urlparse(u).netloc, u))
     return fontes
 
@@ -169,103 +169,7 @@ def coletar(log=print):
     return itens, erros
 
 
-# ============================== preços ==============================
-
-RE_PRECO = re.compile(r"r\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?")
-
-
-def extrair_precos(texto_norm):
-    """Devolve (preco_atual, preco_antigo) ou (None, None)."""
-    validos, preco_por, preco_de = [], None, None
-    for m in RE_PRECO.finditer(texto_norm):
-        valor = float(m.group(1).replace(".", "") + "." + (m.group(2) or "0"))
-        antes = texto_norm[max(0, m.start() - 25):m.start()]
-        depois = texto_norm[m.end():m.end() + 14]
-        if re.search(r"\boff\b|desconto|de volta|cashback", depois):
-            continue
-        if re.search(r"acima de|minimo|compras? de|frete|cashback|parcela|\d+ ?x ?(de)?\s*$", antes):
-            continue
-        if valor < 5:
-            continue
-        validos.append(valor)
-        if re.search(r"\bpor\s*$|por apenas\s*$|sai por\s*$|\bagora\s*$|🔥\s*$", antes):
-            preco_por = valor
-        if re.search(r"\bde\s*$|era\s*$|antes\s*$", antes):
-            preco_de = valor
-    if not validos:
-        return None, None
-    atual = preco_por if preco_por is not None else min(validos)
-    antigo = preco_de if preco_de and preco_de > atual else (max(validos) if max(validos) > atual * 1.05 else None)
-    return atual, antigo
-
-
-def chave_produto(categoria, texto_norm):
-    """Identidade aproximada do produto, p/ montar histórico de preço."""
-    tokens = re.findall(r"[a-z0-9\-]+", texto_norm.split("r$")[0])
-    modelo = sorted({t for t in tokens if re.search(r"\d", t) and re.search(r"[a-z]", t) and 2 < len(t) < 15})
-    marcas = sorted({normalizar(mc).strip() for mc in config.MARCAS_CONFIAVEIS if tem_termo(texto_norm, mc.strip())})
-    if not modelo:
-        return None
-    return f"{categoria}|{' '.join(marcas[:2])}|{' '.join(modelo[:5])}"
-
-
 # ============================== avaliação ==============================
-
-def avaliar_hardware(item, historico):
-    t = normalizar(item["titulo"] + "\n" + item["texto"])
-    if any(tem_termo(t, x) for x in config.TERMOS_EXCLUIDOS):
-        return None
-    categoria = next((c for c, pads in config.CATEGORIAS.items() if any(re.search(p, t) for p in pads)), None)
-    if not categoria:
-        return None
-    if any(tem_termo(t, b.strip()) for b in config.MARCAS_BLOQUEADAS):
-        return None
-    marcas = [m.strip() for m in config.MARCAS_CONFIAVEIS if tem_termo(t, m.strip())]
-    if config.EXIGIR_MARCA_CONFIAVEL and not marcas:
-        return None
-    preco, antigo = extrair_precos(t)
-    if preco is None:
-        return None
-
-    pontos, motivos = 0, []
-    for padrao, maximo, nome in config.PRECOS_ALVO:
-        if re.search(padrao, t):
-            if preco <= maximo:
-                pontos += 3
-                motivos.append(f"abaixo do preço-alvo de {nome} ({fmt_reais(maximo)})")
-                if preco <= maximo * 0.85:
-                    pontos += 1
-            break
-
-    if antigo:
-        desc = 1 - preco / antigo
-        if desc >= 0.60:
-            pontos += 2
-            motivos.append(f"{desc:.0%} de desconto")
-        elif desc >= 0.45:
-            pontos += 1
-            motivos.append(f"{desc:.0%} de desconto")
-
-    palavras = [p for p in config.PALAVRAS_DE_OFERTA_ABSURDA if tem_termo(t, p)]
-    if palavras:
-        pontos += 2
-        motivos.append("anunciado como " + ", ".join(f'"{p}"' for p in palavras[:2]))
-
-    chave = chave_produto(categoria, t)
-    if chave:
-        precos_ant = [p for p, _ in historico.get(chave, [])]
-        if len(precos_ant) >= 3:
-            mediana = statistics.median(precos_ant)
-            if preco <= mediana * 0.75:
-                pontos += 2
-                motivos.append(f"{1 - preco / mediana:.0%} abaixo do que o robô já viu ({fmt_reais(mediana)})")
-
-    return {
-        "tipo": "hardware", "categoria": categoria, "preco": preco, "antigo": antigo,
-        "marcas": marcas, "pontos": pontos, "motivos": motivos, "chave": chave,
-        "chave_conteudo": f"{chave or hash_curto(t[:80])}|{round(preco)}",
-    }
-
 
 def _programa(t):
     for p in ["smiles", "latam", "tudoazul", "azul", "livelo", "esfera", "tap"]:
@@ -297,14 +201,16 @@ def avaliar_milhas(item):
         pontos += 3
         motivos.append(f"milheiro a {fmt_reais(milheiro)} (limite {fmt_reais(limite)})")
 
-    if any(tem_termo(t, p) for p in config.PALAVRAS_ERRO_TARIFARIO):
+    # nos canais gerais, "erro de preço" sem falar de viagem é de outro produto qualquer
+    viagem = not item["fonte"].startswith("@") or re.search(r"passage[mn]|milha|milheiro|\bvoos?\b|tarifa", t)
+    if viagem and any(tem_termo(t, p) for p in config.PALAVRAS_ERRO_TARIFARIO):
         pontos += 3
         motivos.append("possível erro tarifário")
 
     if not pontos:
         return None
     return {
-        "tipo": "milhas", "categoria": f"Milhas ({programa})" if programa != "padrao" else "Milhas",
+        "categoria": f"Milhas ({programa})" if programa != "padrao" else "Milhas",
         "pontos": pontos, "motivos": motivos,
         "chave_conteudo": f"milhas|{programa}|{bonus_max}|{milheiro}|{hash_curto(t[:60]) if not (bonus_max or milheiro) else ''}",
     }
@@ -315,23 +221,13 @@ def avaliar_milhas(item):
 def montar_mensagem(item, av):
     e = html.escape
     linhas = [f"🔥 <b>PROMOÇÃO ABSURDA · {e(av['categoria'])}</b>", "", f"<b>{e(item['titulo'][:220])}</b>"]
-    if av["tipo"] == "hardware":
-        p = f"💰 <b>{fmt_reais(av['preco'])}</b>"
-        if av.get("antigo"):
-            p += f"  (antes {fmt_reais(av['antigo'])}, -{1 - av['preco'] / av['antigo']:.0%})"
-        linhas.append(p)
     linhas.append("✅ " + e("; ".join(av["motivos"])))
-    if av.get("marcas"):
-        linhas.append("🏷️ Marca: " + e(", ".join(av["marcas"][:2])))
     linhas += ["", f"🔗 {e(item['link'])}"]
     fonte = item["fonte"]
     if item.get("link_post"):
         fonte = f'<a href="{e(item["link_post"])}">{e(fonte)}</a>'
     linhas.append(f"📡 Fonte: {fonte}")
-    if av["tipo"] == "hardware":
-        linhas.append("<i>Confira preço, vendedor e frete antes de comprar.</i>")
-    else:
-        linhas.append("<i>Leia o regulamento: bônus máximo costuma exigir clube.</i>")
+    linhas.append("<i>Leia o regulamento: bônus máximo costuma exigir clube.</i>")
     return "\n".join(linhas)
 
 
@@ -355,20 +251,14 @@ def carregar_estado():
         with open(ARQUIVO_ESTADO, encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
-        return {"vistos": {}, "conteudo": {}, "historico": {}, "iniciado": False}
+        return {"vistos": {}, "conteudo": {}, "iniciado": False}
 
 
 def salvar_estado(est):
     limite_vistos = AGORA - 14 * 86400
     est["vistos"] = {k: v for k, v in est["vistos"].items() if v > limite_vistos}
     est["conteudo"] = {k: v for k, v in est["conteudo"].items() if v > AGORA - 3 * 86400}
-    limite_hist = AGORA - 120 * 86400
-    hist = {}
-    for k, obs in est["historico"].items():
-        obs = [o for o in obs if o[1] > limite_hist][-30:]
-        if obs:
-            hist[k] = obs
-    est["historico"] = hist
+    est.pop("historico", None)  # preços de peças de PC, de quando o robô olhava hardware
     with open(ARQUIVO_ESTADO, "w", encoding="utf-8") as f:
         json.dump(est, f, ensure_ascii=False, separators=(",", ":"))
 
@@ -384,11 +274,9 @@ def processar(itens, est, enviar, log=print):
         est["vistos"][item["id"]] = AGORA
         if item["data"] and AGORA - item["data"] > config.IDADE_MAXIMA_HORAS * 3600:
             continue
-        av = avaliar_hardware(item, est["historico"]) or avaliar_milhas(item)
+        av = avaliar_milhas(item)
         if not av:
             continue
-        if av["tipo"] == "hardware" and av["chave"]:
-            est["historico"].setdefault(av["chave"], []).append([av["preco"], AGORA])
         if av["pontos"] < config.PONTUACAO_MINIMA:
             continue
         if av["chave_conteudo"] in est["conteudo"]:
@@ -413,7 +301,7 @@ def processar(itens, est, enviar, log=print):
 def main():
     args = set(sys.argv[1:])
     if "--testar-telegram" in args:
-        enviar_telegram("✅ <b>Robô de promoções conectado!</b>\nVocê vai receber aqui só as ofertas absurdas.")
+        enviar_telegram("✅ <b>Robô de promoções conectado!</b>\nVocê vai receber aqui só as ofertas absurdas de milhas e o alerta do Galaxy.")
         print("Mensagem de teste enviada.")
         return
     if "--checar-fontes" in args:
