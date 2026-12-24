@@ -37,4 +37,4 @@ python -m unittest discover tests        # testes das milhas
 node --test galaxy/testes.test.mjs       # testes do Galaxy
 ```
 
-O horário é agendado para cada 15 minutos, mas o GitHub atrasa e pula execuções: na prática pode levar horas.
+O cron-job.org chama o robô a cada 15 minutos. O agendamento do próprio GitHub fica de reserva, mas atrasa e pula execuções.

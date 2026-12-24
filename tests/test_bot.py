@@ -74,6 +74,32 @@ class TestRobo(unittest.TestCase):
         self.assertIsNone(bot.avaliar_milhas(item("Mouse trackball com esfera, erro de preço! R$ 50 e ganhe pontos")))
         self.assertIsNotNone(bot.avaliar_milhas(item("Passagem para Lisboa com erro de preço")))
 
+    def test_cpm_e_o_mesmo_que_milheiro(self):
+        def item(texto):
+            return {"id": "x", "fonte": "blog", "titulo": texto, "texto": "", "link": "", "data": None}
+        av = bot.avaliar_milhas(item("Receba até 375.000 pontos ao assinar o Clube Livelo – CPM a partir de R$ 22,45"))
+        self.assertIn("22,45", av["motivos"][0])
+        self.assertIsNone(bot.avaliar_milhas(item("Clube Livelo com CPM a partir de R$ 48,00")))
+
+    def test_falha_de_envio_tenta_de_novo(self):
+        est, enviados = estado_novo(), []
+        original, pausa = bot.enviar_telegram, bot.time.sleep
+
+        def recusa(_):
+            raise RuntimeError("fora do ar")
+        try:
+            bot.time.sleep = lambda _: None
+            bot.enviar_telegram = recusa
+            bot.processar(self.rss, est, enviar=True, log=lambda *_: None)
+            self.assertEqual(est["falhas_envio"], 2)
+            bot.enviar_telegram = enviados.append
+            bot.processar(self.rss, est, enviar=True, log=lambda *_: None)
+            self.assertEqual((est["falhas_envio"], len(enviados)), (0, 2))
+            bot.processar(self.rss, est, enviar=True, log=lambda *_: None)
+            self.assertEqual(len(enviados), 2)  # enviado uma vez, não repete
+        finally:
+            bot.enviar_telegram, bot.time.sleep = original, pausa
+
     def test_processar_sem_duplicar(self):
         est = estado_novo()
         alertas = bot.processar(self.tg + self.rss, est, enviar=False, log=lambda *_: None)

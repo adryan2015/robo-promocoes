@@ -194,7 +194,8 @@ def avaliar_milhas(item):
         pontos += 3
         motivos.append(f"{bonus_max}% de bônus")
 
-    m = re.search(r"milheiro[^0-9]{0,40}r\$ ?(\d+(?:,\d{1,2})?)", t)
+    # "CPM" (custo por mil) é como os blogs também chamam o milheiro
+    m = re.search(r"\b(?:milheiro|cpm)\b[^0-9]{0,40}r\$ ?(\d+(?:,\d{1,2})?)", t)
     milheiro = float(m.group(1).replace(",", ".")) if m else None
     limite = config.MILHEIRO_MAXIMO.get(programa, config.MILHEIRO_MAXIMO["padrao"])
     if milheiro and milheiro <= limite:
@@ -258,6 +259,7 @@ def salvar_estado(est):
     limite_vistos = AGORA - 14 * 86400
     est["vistos"] = {k: v for k, v in est["vistos"].items() if v > limite_vistos}
     est["conteudo"] = {k: v for k, v in est["conteudo"].items() if v > AGORA - 3 * 86400}
+    est.pop("falhas_envio", None)
     est.pop("historico", None)  # preços de peças de PC, de quando o robô olhava hardware
     with open(ARQUIVO_ESTADO, "w", encoding="utf-8") as f:
         json.dump(est, f, ensure_ascii=False, separators=(",", ":"))
@@ -266,8 +268,13 @@ def salvar_estado(est):
 # ============================== principal ==============================
 
 def processar(itens, est, enviar, log=print):
-    """Avalia os itens, atualiza o estado e envia alertas. Devolve os alertas."""
+    """Avalia os itens, atualiza o estado e envia alertas. Devolve os alertas.
+
+    Alerta que o Telegram não aceitou sai da memória, para ser tentado de novo na
+    próxima rodada, e entra em est["falhas_envio"] (que não é gravado no arquivo).
+    """
     alertas = []
+    est["falhas_envio"] = 0
     for item in itens:
         if item["id"] in est["vistos"]:
             continue
@@ -292,7 +299,10 @@ def processar(itens, est, enviar, log=print):
                 enviar_telegram(msg)
                 time.sleep(1.2)
             except Exception as e:
-                log(f"  falha ao enviar: {e}")
+                log(f"  falha ao enviar, tento de novo na próxima rodada: {e}")
+                est["falhas_envio"] += 1
+                est["vistos"].pop(item["id"], None)
+                est["conteudo"].pop(av["chave_conteudo"], None)
         else:
             log("\n" + re.sub(r"<[^>]+>", "", msg) + "\n" + "-" * 50)
     return alertas
@@ -325,8 +335,12 @@ def main():
         aviso = "\n⚠️ Sem resposta: " + ", ".join(n for n, _ in erros) if erros else ""
         enviar_telegram(f"🤖 <b>Robô ligado!</b>\nMonitorando {ok} fonte(s). "
                         f"A partir de agora só chegam aqui as promoções absurdas.{html.escape(aviso)}")
+    falhas = est["falhas_envio"]
     if not simular:
         salvar_estado(est)
+    if falhas:
+        # deixa a execução vermelha no GitHub, em vez de esconder o problema
+        raise SystemExit(f"{falhas} alerta(s) não foram enviados ao Telegram.")
 
 
 if __name__ == "__main__":
