@@ -27,6 +27,9 @@ jobs:
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # a versão mais recente, não a de quando a rodada entrou na fila
+          ref: ${{ github.ref_name }}
 
       - name: Procurar promoções de milhas
         run: python3 bot.py
@@ -42,5 +45,21 @@ jobs:
         run: |
           git config user.name "robo-promocoes"
           git config user.email "robo-promocoes@users.noreply.github.com"
-          git add state.json galaxy/estado.json
-          git diff --cached --quiet || (git commit -m "estado do robô" && git pull --rebase && git push)
+          copia=$(mktemp -d)
+          cp state.json "$copia/state.json"
+          cp galaxy/estado.json "$copia/estado.json"
+          # tenta algumas vezes: o GitHub às vezes recusa a gravação por um instante
+          for tentativa in 1 2 3 4 5; do
+            if git fetch origin "$GITHUB_REF_NAME" && git reset --hard FETCH_HEAD; then
+              cp "$copia/state.json" state.json
+              cp "$copia/estado.json" galaxy/estado.json
+              git add state.json galaxy/estado.json
+              if git diff --cached --quiet; then exit 0; fi
+              git commit -m "estado do robô"
+              if git push origin "HEAD:$GITHUB_REF_NAME"; then exit 0; fi
+            fi
+            echo "Tentativa $tentativa não salvou."
+            sleep $((tentativa * 5))
+          done
+          echo "::error::Não consegui salvar a memória do robô em 5 tentativas."
+          exit 1
