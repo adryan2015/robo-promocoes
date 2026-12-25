@@ -1,5 +1,14 @@
 {
   "avisados": {},
-  "falhas": {},
+  "falhas": {
+    "KaBuM!": {
+      "desde": "2026-12-25T16:45:26.758Z",
+      "avisado": false
+    },
+    "Buscapé/Zoom": {
+      "desde": "2026-12-25T16:45:26.758Z",
+      "avisado": false
+    }
+  },
   "resumo": ""
 }
