@@ -1,5 +1,18 @@
 {
   "avisados": {},
-  "falhas": {},
+  "falhas": {
+    "Amazon": {
+      "desde": "2026-12-30T08:15:23.621Z",
+      "avisado": false
+    },
+    "KaBuM!": {
+      "desde": "2026-12-30T08:15:23.621Z",
+      "avisado": false
+    },
+    "Buscapé/Zoom": {
+      "desde": "2026-12-30T08:15:23.621Z",
+      "avisado": false
+    }
+  },
   "resumo": "2026-12-28"
 }
