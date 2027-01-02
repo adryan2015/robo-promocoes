@@ -1,5 +1,10 @@
 {
   "avisados": {},
-  "falhas": {},
+  "falhas": {
+    "Amazon": {
+      "desde": "2027-01-02T02:30:24.207Z",
+      "avisado": false
+    }
+  },
   "resumo": "2026-12-28"
 }
